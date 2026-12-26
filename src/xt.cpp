@@ -450,6 +450,8 @@ size_t forward(Kind k, const uint8_t *in, size_t n, uint8_t *out) {
 			return n * 16;
 #ifndef NOAC_XT_NO_BC7
 		case Kind::BC7: return bc7_fwd(in, n, out);
+#else
+		case Kind::BC7: return 0;
 #endif
 	}
 	return 0;
