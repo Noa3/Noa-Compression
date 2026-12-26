@@ -64,10 +64,10 @@ Zstandard's speed. This is the "fast" candidate and is what BC7Prep-style transf
 | ETC2 | 66.9 | 64.6 | 62.5 | 61.2 | 61.2 | 61.2 | 61.2 |
 
 Findings: the long window, level 22 and long-distance matching bring nothing; **block size is the whole story**.
-Going from 256 KiB to 4 MiB blocks saves 3-4 points (BC7: 3.9) for free. A seekable format could keep 4 MiB
-independent blocks and read the part it needs in slices of a few hundred KiB only if it accepts one block being unpacked at a time
-(the engine's block-wise parallel unpack and bigger blocks pull in opposite directions; this is the cheapest
-improvement to the existing option and needs no new codec).
+Going from 256 KiB to 4 MiB blocks saves 3-4 points (BC7: 3.9) for free. The price is load time: a read has
+to unpack a whole 4 MiB block (the engine chose 256 KiB so that parallel and partial reads stay cheap). Zstandard
+blocks of 1 MiB are the middle way (-1.5 to -2 points against today). This is the cheapest improvement to the
+existing option and needs no new codec.
 
 ## Idea 2: a context model with the block structure built in (strong tier)
 
