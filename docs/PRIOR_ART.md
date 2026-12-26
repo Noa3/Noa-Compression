@@ -26,5 +26,5 @@ compression blocks for lossless codecs" (US 12731294) and one on RDO by bit-rate
 
 Algorithms we rely on and their origin: LZMA-style range coder with carry propagation (public domain, Igor Pavlov's
 LZMA SDK); median edge predictor (LOCO-I / JPEG-LS, Weinberger et al., 1998); two-rate probability averaging (common
-in context-mixing coders, e.g. lpaq family); MIT-licensed encoders from the engine tree (etcpak, cvtt, astcenc under
-Apache-2.0) only to build the test corpus, not part of the codec.
+in context-mixing coders, e.g. lpaq family); the encoders from the engine tree (etcpak, cvtt, astcenc, each with its own licence in
+`thirdparty/*/LICENSE*`) only to build the test corpus, not part of the codec.
