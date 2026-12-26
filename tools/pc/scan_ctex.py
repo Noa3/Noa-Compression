@@ -36,15 +36,15 @@ def main():
                 continue
             p = os.path.join(dp, fn)
             d = open(p, "rb").read()
-            if d[:4] != b"GST2" or len(d) < 56:
+            if d[:4] != b"GST2" or len(d) < 52:
                 skipped["not ctex"] += 1
                 continue
             w, h = struct.unpack_from("<II", d, 8)
-            data_format, w2, h2, mips, fmt = struct.unpack_from("<IHHII", d, 40)
+            data_format, w2, h2, mips, fmt = struct.unpack_from("<IHHII", d, 36)
             if data_format != 0 or fmt not in FORMATS:
                 skipped[f"data_format {data_format} format {fmt}"] += 1
                 continue
-            payload = d[56:]
+            payload = d[52:]
             name = FORMATS[fmt]
             with tempfile.NamedTemporaryFile(delete=False) as t:
                 t.write(payload)
