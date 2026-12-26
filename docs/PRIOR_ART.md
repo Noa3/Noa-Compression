@@ -41,3 +41,22 @@ in context-mixing coders, e.g. lpaq family); the encoders from the engine tree (
 - 2026-12-26: BC7 field layout and partition/anchor tables from the BC7 format specification (Microsoft Learn), tables
   as listed in the MIT-licensed cvtt kernels of the engine tree.
 - 2026-12-26: compared against, but not built on: BC7Prep/Oodle Texture (proprietary), crunch/Basis (lossy).
+
+## Transform tier (src/xt.cpp): where each step comes from
+
+Dated 2026-12-26. "Read" = page fetched and read in this study. No legal opinion; the patent question below stays open.
+
+| Step in `xt` | Older public source (found and read) | What the source does and does not say |
+| --- | --- | --- |
+| BC1/BC3 colour block: c0, c1 and the index word as three separate arrays | [cbloom, "improving compression of block" (BCn) 2016-07](https://cbloomrants.blogspot.com/2016/07/improving-compression-of-block.html) (read): splits the 4 endpoint bytes from the 4 index bytes of DXT1 before the back end ("sometimes improves, sometimes doesn't", 5-10 % when it does). [GST, Krajcevski et al., SIGGRAPH Asia 2016](https://gamma.cs.unc.edu/GST/gst.pdf) (read): treats endpoints and indices as separate streams before rANS. | Same idea, public. Our extra detail (c0 and c1 as separate 16 bit arrays) is a measured variant (54.8 vs 55.3 % for plain halves), not found in a source. |
+| BC4/BC5/EAC alpha and ETC index bytes: one array per byte position of the block (byte planes) | Byte shuffle filters of [HDF5 and Blosc](https://www.hdfgroup.org/?p=1700) (read: the page describes the shuffle filters of both and dates HDF5's first release with compression to November 1998; it does not date the shuffle filter itself, which I did not verify). | Generic, old, widely used (scientific arrays, Blosc, Zarr/numcodecs). Applied to block bytes by us because it was measured to help (BC4 74.6 -> 69.4 %). |
+| ETC colour block: the four header bytes together, the four index bytes as planes | Same shuffle idea; the split is our measurement (58.9 vs 59.2 % for plain halves). | No source for the ETC-specific choice found. |
+| BC7: parse the block into the fields of the BC7 specification and write one byte-aligned stream per mode and field (partition, rotation, index selector, endpoints, p-bits, indices as bytes) | The field list is the [BC7 format specification](https://learn.microsoft.com/en-us/windows/win32/direct3d11/bc7-format) (Microsoft). [GST 2016](https://gamma.cs.unc.edu/GST/gst.pdf) (read) says explicitly that BPTC and ASTC are left to future work because they have several palettes per block and variable index depth. [BC7Prep / Oodle Texture, 2020](https://cbloomrants.blogspot.com/2020/06/oodle-texture-bc7prep-data-flow.html) (read earlier) rearranges BC7 bits losslessly in front of a general compressor but describes no internals. | **I found no older public source that describes per-mode field streams for BC7.** What exists is the general structure-of-arrays idea and BC7Prep's goal. This step is the closest one to the published US patent applications (US 12731294, "Pre-conditioning of block-based compression blocks for lossless codecs"; claims and owner not read). Treat it as not cleared. |
+| Indices unpacked to one byte each (instead of bit-packed) | General practice for byte-oriented coders; measured here (BC7: much better with Zstd; BC1 2-bit unpack: worse, so not used there). | No specific source. |
+| Anchor-bit removal/insertion with constant shifts | Own implementation detail (a bit deletion on a 64 bit word); the anchor rule is in the BC7 specification. | - |
+| One Zstandard frame per stream (BC7: up to 58 streams) | Own measurement: 4 % smaller than one frame over the concatenated streams on a mixed-mode texture. Zstandard itself: BSD/GPLv2 dual, Meta. | - |
+| Per chunk: keep the plain Zstandard frame when the transform does not win | Generic fallback. | - |
+| Not used: mip-to-mip endpoint deltas (cbloom 2016 mentions them, depends on the encoder not leaving the image colours), YCoCg wavelet on endpoints and dictionary indices (GST, lossy index re-quantisation), predictive coding of endpoints (our noac model does this, at 10 MB/s). | | |
+
+Open before a release: someone has to read the claims of US 12731294 and US 12725311 (owners unknown to me) against the BC7
+step in particular; Noa decides what to do.
