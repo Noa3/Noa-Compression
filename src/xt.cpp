@@ -169,8 +169,15 @@ inline int popcount16(uint16_t m) {
 // Pixels that are the anchor of their subset, as a 16 bit mask, for 1, 2 and 3 subsets.
 struct AnchorTables {
 	uint16_t m1 = 1, m2[64], m3[64];
+	uint8_t px2[64][2], px3[64][3]; // anchor pixels in ascending order
 	AnchorTables() {
 		for (int part = 0; part < 64; part++) {
+			px2[part][0] = 0;
+			px2[part][1] = uint8_t(bc7_detail::anchor_of(2, part, 1));
+			uint8_t a = uint8_t(bc7_detail::anchor_of(3, part, 1)), b = uint8_t(bc7_detail::anchor_of(3, part, 2));
+			px3[part][0] = 0;
+			px3[part][1] = a < b ? a : b;
+			px3[part][2] = a < b ? b : a;
 			uint16_t a2 = 0, a3 = 0;
 			for (int px = 0; px < 16; px++) {
 				if (px == bc7_detail::anchor_of(2, part, bc7_detail::subset_of(2, part, px))) a2 |= uint16_t(1) << px;
@@ -240,6 +247,48 @@ constexpr bc7_detail::ModeInfo kMI[8] = {
 	{ 2, 6, 0, 0, 5, 5, 1, 0, 2, 0 },
 };
 
+
+// The indices of one set as bytes <-> as the bit run of the block. Pixels that are the anchor of their subset have
+// one bit less (the top one is implied). Packing as if every index had W bits and then removing / inserting the
+// anchor bits keeps all shifts constant, and the only data dependent steps are at most three bit deletions.
+template <int W, int NS>
+inline uint64_t idx_pack(const uint8_t *src, int part) {
+	uint64_t u = 0;
+	for (int px = 0; px < 16; px++) u |= uint64_t(src[px] & ((1u << W) - 1)) << (W * px);
+	const AnchorTables &t = anchors();
+	const uint8_t *a = NS == 1 ? nullptr : NS == 2 ? t.px2[part & 63] : t.px3[part & 63];
+	for (int i = NS - 1; i >= 0; i--) {
+		const int q = W * (NS == 1 ? 0 : a[i]) + W - 1; // the top bit of the anchor pixel
+		u = (u & ((uint64_t(1) << q) - 1)) | ((u >> 1) & ~((uint64_t(1) << q) - 1));
+	}
+	return u;
+}
+template <int W, int NS>
+inline void idx_unpack(uint64_t bits, uint8_t *dst, int part) {
+	const AnchorTables &t = anchors();
+	const uint8_t *a = NS == 1 ? nullptr : NS == 2 ? t.px2[part & 63] : t.px3[part & 63];
+	for (int i = 0; i < NS; i++) {
+		const int q = W * (NS == 1 ? 0 : a[i]) + W - 1;
+		bits = (bits & ((uint64_t(1) << q) - 1)) | ((bits & ~((uint64_t(1) << q) - 1)) << 1);
+	}
+	for (int px = 0; px < 16; px++) dst[px] = uint8_t((bits >> (W * px)) & ((1u << W) - 1));
+}
+template <int Mode, int Set>
+constexpr int idx_width() { return Set == 0 ? kMI[Mode].ib : kMI[Mode].ib2; }
+template <int Mode, int Set>
+inline void idx_fwd_set(Rd &r, uint8_t *dst, int part) {
+	constexpr int W = idx_width<Mode, Set>();
+	constexpr int NS = Set == 0 ? kMI[Mode].ns : 1;
+	constexpr int total = 16 * W - NS;
+	idx_unpack<W, NS>(r.get(total), dst, part);
+}
+template <int Mode, int Set>
+inline void idx_inv_set(Wr &w, const uint8_t *src, int part) {
+	constexpr int W = idx_width<Mode, Set>();
+	constexpr int NS = Set == 0 ? kMI[Mode].ns : 1;
+	w.put(idx_pack<W, NS>(src, part), 16 * W - NS);
+}
+
 template <int Mode>
 inline void bc7_fwd_block(const uint8_t *blk, ModeStreams &s, size_t k, void *) {
 	constexpr bc7_detail::ModeInfo mi = kMI[Mode];
@@ -264,17 +313,8 @@ inline void bc7_fwd_block(const uint8_t *blk, ModeStreams &s, size_t k, void *) 
 			for (int e = 0; e < mi.ns; e++) pb = uint8_t(pb << 1 | r.get(1));
 		s.pbits[k] = pb;
 	}
-	for (int set = 0; set < (mi.ib2 ? 2 : 1); set++) {
-		const int w = set == 0 ? mi.ib : mi.ib2;
-		const uint16_t am = anchor_mask(set == 0 ? mi.ns : 1, part);
-		uint8_t *dst = s.idx[set] + k * 16;
-		uint64_t bits = r.get(16 * w - popcount16(am)); // the whole set, at most 64 bits
-		for (int px = 0; px < 16; px++) {
-			const int wd = w - ((am >> px) & 1);
-			dst[px] = uint8_t(bits & ((1u << wd) - 1));
-			bits >>= wd;
-		}
-	}
+	idx_fwd_set<Mode, 0>(r, s.idx[0] + k * 16, part);
+	if constexpr (mi.ib2) idx_fwd_set<Mode, 1>(r, s.idx[1] + k * 16, part);
 }
 
 template <int Mode>
@@ -297,19 +337,8 @@ inline void bc7_inv_block(uint8_t *blk, const ModeStreams &s, size_t k) {
 		constexpr int nb = (mi.epb ? ne : 0) + (mi.spb ? mi.ns : 0);
 		for (int j = 0; j < nb; j++) w.put((pb >> (nb - 1 - j)) & 1, 1);
 	}
-	for (int set = 0; set < (mi.ib2 ? 2 : 1); set++) {
-		const int wd = set == 0 ? mi.ib : mi.ib2;
-		const uint16_t am = anchor_mask(set == 0 ? mi.ns : 1, part);
-		const uint8_t *src = s.idx[set] + k * 16;
-		uint64_t bits = 0;
-		int shift = 0;
-		for (int px = 0; px < 16; px++) {
-			const int bw = wd - ((am >> px) & 1);
-			bits |= uint64_t(src[px] & ((1u << bw) - 1)) << shift;
-			shift += bw;
-		}
-		w.put(bits, shift);
-	}
+	idx_inv_set<Mode, 0>(w, s.idx[0] + k * 16, part);
+	if constexpr (mi.ib2) idx_inv_set<Mode, 1>(w, s.idx[1] + k * 16, part);
 	w.store(blk);
 }
 
