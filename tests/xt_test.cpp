@@ -7,7 +7,6 @@
 #include <vector>
 
 #include "../include/noac/xt.h"
-#include "../src/bc7.h"
 
 using namespace noac::xt;
 
@@ -73,6 +72,7 @@ int main(int argc, char **argv) {
 	codec.decompress = rle_decompress;
 	for (Kind k : kinds) {
 		const size_t bb = block_bytes(k);
+		if (!bb) continue; // BC7 in a build without it
 		for (size_t n : { size_t(1), size_t(2), size_t(7), size_t(64), size_t(1000) }) {
 			for (int it = 0; it < iters; it++) {
 				const int style = int(rng() % 4);
@@ -117,6 +117,7 @@ int main(int argc, char **argv) {
 			}
 		}
 	}
+	if (block_bytes(Kind::BC7)) {
 	// BC7: every possible first byte and a few thousand random blocks round trip; the mode table copy agrees.
 	{
 		std::vector<uint8_t> raw(16 * 4096), back(raw.size()), tr(max_transformed_size(Kind::BC7, 4096));
@@ -127,6 +128,7 @@ int main(int argc, char **argv) {
 			fails++;
 			printf("BC7 ALL FIRST BYTES FAIL\n");
 		}
+	}
 	}
 	if (fails) printf("xt_test: %d FAILURES\n", fails);
 	else printf("xt_test: ok checksum=%016llx\n", (unsigned long long)checksum);

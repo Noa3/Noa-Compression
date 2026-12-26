@@ -2,7 +2,10 @@
 
 #include <cstring>
 
-#include "bc7.h" // tables of the BC7 specification
+// NOAC_XT_NO_BC7: leave the BC7 streams out of the build (the code of that part is not compiled at all).
+#ifndef NOAC_XT_NO_BC7
+#include "bc7_tables.h" // tables of the BC7 specification
+#endif
 
 namespace noac::xt {
 
@@ -14,9 +17,14 @@ size_t block_bytes(Kind k) {
 			return 8;
 		case Kind::BC3:
 		case Kind::BC5:
-		case Kind::BC7:
 		case Kind::ETC2_RGBA:
 			return 16;
+		case Kind::BC7:
+#ifndef NOAC_XT_NO_BC7
+			return 16;
+#else
+			return 0;
+#endif
 	}
 	return 0;
 }
@@ -79,6 +87,7 @@ void etc_inv(const uint8_t *in, size_t n, uint8_t *out) {
 	planes_inv<Stride, Ofs + 4, 4>(in + 4 * n, n, out);
 }
 
+#ifndef NOAC_XT_NO_BC7
 // ---- BC7 ---------------------------------------------------------------------------------------------------------
 
 #if defined(__SIZEOF_INT128__) && !defined(NOAC_NO_INT128)
@@ -411,12 +420,18 @@ bool bc7_inv(const uint8_t *in, size_t in_size, size_t n, uint8_t *out) {
 	return true;
 }
 
+#endif // NOAC_XT_NO_BC7
+
 } // namespace
 
 size_t max_transformed_size(Kind k, size_t n) {
 	if (k != Kind::BC7) return n * block_bytes(k);
+#ifdef NOAC_XT_NO_BC7
+	return 0;
+#else
 	// mode byte + part + rot + isel + 12 endpoint bytes at most (mode 0: 3 subsets x 2 x 3 channels = 18) + p-bits + 32 indices
 	return n * (1 + 1 + 1 + 1 + 18 + 1 + 32) + 16;
+#endif
 }
 
 size_t forward(Kind k, const uint8_t *in, size_t n, uint8_t *out) {
@@ -433,7 +448,9 @@ size_t forward(Kind k, const uint8_t *in, size_t n, uint8_t *out) {
 			planes_fwd<16, 0, 8>(in, n, out);
 			etc_fwd<16, 8>(in, n, out + 8 * n);
 			return n * 16;
+#ifndef NOAC_XT_NO_BC7
 		case Kind::BC7: return bc7_fwd(in, n, out);
+#endif
 	}
 	return 0;
 }
@@ -441,7 +458,9 @@ size_t forward(Kind k, const uint8_t *in, size_t n, uint8_t *out) {
 bool inverse(Kind k, const uint8_t *in, size_t in_size, size_t n, uint8_t *out) {
 	const size_t bb = block_bytes(k);
 	if (!bb) return false;
+#ifndef NOAC_XT_NO_BC7
 	if (k == Kind::BC7) return bc7_inv(in, in_size, n, out);
+#endif
 	if (n > SIZE_MAX / bb || in_size != n * bb) return false;
 	switch (k) {
 		case Kind::BC1: bc1_inv<8, 0>(in, n, out); break;
@@ -497,6 +516,7 @@ bool fixed_slots(Kind k, size_t n, Slots &s) {
 	return true;
 }
 
+#ifndef NOAC_XT_NO_BC7
 constexpr int kBc7Slots = 1 + 8 * 7 + 1;
 
 // BC7: slot 0 holds the n mode bytes; then seven slots per mode (part, rot, isel, endpoints, p-bits, indices 0 and 1),
@@ -526,6 +546,8 @@ bool bc7_slots(size_t n, const uint8_t *modes, Slots &s) {
 	return true;
 }
 
+#endif // NOAC_XT_NO_BC7
+
 void put_varint(uint8_t *&p, size_t v) {
 	while (v >= 128) {
 		*p++ = uint8_t(v | 128);
@@ -547,10 +569,12 @@ bool get_varint(const uint8_t *&p, const uint8_t *end, size_t &v) {
 } // namespace
 
 bool tables_agree() {
+#ifndef NOAC_XT_NO_BC7
 	for (int m = 0; m < 8; m++) {
 		const bc7_detail::ModeInfo &a = bc7_detail::kModes[m], &b = kMI[m];
 		if (a.ns != b.ns || a.pb != b.pb || a.rb != b.rb || a.isb != b.isb || a.cb != b.cb || a.ab != b.ab || a.epb != b.epb || a.spb != b.spb || a.ib != b.ib || a.ib2 != b.ib2) return false;
 	}
+#endif
 	return true;
 }
 
@@ -564,7 +588,11 @@ size_t encode_chunk(const Codec &c, Kind k, const uint8_t *in, size_t n, uint8_t
 	// The transformed chunk is built in the scratch space behind the transformed bytes.
 	const size_t tsize = forward(k, in, n, scratch);
 	Slots s;
+#ifndef NOAC_XT_NO_BC7
 	if (k == Kind::BC7 ? !bc7_slots(n, scratch, s) : !fixed_slots(k, n, s)) return SIZE_MAX;
+#else
+	if (!fixed_slots(k, n, s)) return SIZE_MAX;
+#endif
 	uint8_t *tmp = scratch + max_transformed_size(k, n); // out_cap bytes
 	uint8_t *table = tmp;
 	uint8_t *body = tmp + 6 * kMaxSlots; // frames; the table is at most 5 bytes per slot
@@ -617,9 +645,12 @@ bool decode_chunk(const Codec &c, Kind k, const uint8_t *chunk, size_t size, siz
 	Slots s;
 	size_t packed[kMaxSlots] = {};
 	int nslots;
+#ifndef NOAC_XT_NO_BC7
 	if (k == Kind::BC7) {
 		nslots = kBc7Slots;
-	} else {
+	} else
+#endif
+	{
 		if (!fixed_slots(k, n, s)) return false;
 		nslots = s.count;
 	}
@@ -631,17 +662,20 @@ bool decode_chunk(const Codec &c, Kind k, const uint8_t *chunk, size_t size, siz
 	}
 	if (packed_total != size_t(end - p)) return false;
 	const size_t limit = max_transformed_size(k, n);
+	(void)limit;
 	size_t transformed = 0;
 	for (int i = 0; i < nslots; i++) {
+#ifndef NOAC_XT_NO_BC7
 		if (k == Kind::BC7 && i == 1) {
 			if (!bc7_slots(n, scratch, s)) return false;
 			if (s.off[s.count - 1] + s.size[s.count - 1] > limit) return false;
 		}
-		const size_t z = packed[i] >> 1;
 		if (k == Kind::BC7 && i == 0) {
 			s.size[0] = n; // the mode bytes: offset 0
 			s.off[0] = 0;
 		}
+#endif
+		const size_t z = packed[i] >> 1;
 		if (s.size[i] == 0) {
 			if (z != 0) return false;
 			continue;

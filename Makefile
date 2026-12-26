@@ -24,6 +24,8 @@ fuzz: tests/fuzz_decode.cpp src/*.h
 	$(CXX) -O1 -g -std=c++17 -DNOAC_NO_INT128 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -Isrc -o $(BIN)/xt_test_b tests/xt_test.cpp src/xt.cpp
 	$(BIN)/xt_test_b 40 | tee $(BIN)/xt_b.txt
 	cmp $(BIN)/xt_a.txt $(BIN)/xt_b.txt
+	$(CXX) -O1 -g -std=c++17 -DNOAC_XT_NO_BC7 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -Isrc -o $(BIN)/xt_test_c tests/xt_test.cpp src/xt.cpp
+	$(BIN)/xt_test_c 40
 
 $(BIN)/noac_bench: tools/bench/noac_bench.cpp src/*.h src/noac.cpp include/noac/noac.h
 	@mkdir -p $(BIN)
