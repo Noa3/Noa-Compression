@@ -19,7 +19,19 @@ fuzz: tests/fuzz_decode.cpp src/*.h
 	$(BIN)/fuzz_decode 60
 	$(CXX) -O1 -g -std=c++17 -fsanitize=address,undefined -fno-sanitize-recover=undefined -o $(BIN)/container_test tests/container_test.cpp src/noac.cpp
 	$(BIN)/container_test 12
+	$(CXX) -O1 -g -std=c++17 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -Isrc -o $(BIN)/xt_test tests/xt_test.cpp src/xt.cpp
+	$(BIN)/xt_test 40 | tee $(BIN)/xt_a.txt
+	$(CXX) -O1 -g -std=c++17 -DNOAC_NO_INT128 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iinclude -Isrc -o $(BIN)/xt_test_b tests/xt_test.cpp src/xt.cpp
+	$(BIN)/xt_test_b 40 | tee $(BIN)/xt_b.txt
+	cmp $(BIN)/xt_a.txt $(BIN)/xt_b.txt
 
 $(BIN)/noac_bench: tools/bench/noac_bench.cpp src/*.h src/noac.cpp include/noac/noac.h
 	@mkdir -p $(BIN)
 	$(CXX) $(CXXFLAGS) -pthread -o $@ tools/bench/noac_bench.cpp src/noac.cpp
+
+# Transform tier. ZSTD_DIR: the zstd.h and a libzstd.a (the engine's thirdparty/zstd can be built into one).
+ZSTD_INC ?= /home/user/Godot-Noa/thirdparty/zstd
+ZSTD_LIB ?= /tmp/zstdlib/libzstd.a
+$(BIN)/xt_bench: tools/bench/xt_bench.cpp src/xt.cpp src/bc7.h include/noac/xt.h
+	@mkdir -p $(BIN)
+	$(CXX) -O2 -std=c++17 -Wall -Iinclude -Isrc -I$(ZSTD_INC) -o $@ tools/bench/xt_bench.cpp src/xt.cpp $(ZSTD_LIB)
