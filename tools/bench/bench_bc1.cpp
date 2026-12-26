@@ -48,6 +48,7 @@ int main(int argc, char **argv) {
 	double te = std::chrono::duration<double>(t1 - t0).count(), td = std::chrono::duration<double>(t2 - t1).count();
 #ifdef NOAC_STATS
 	printf("cost bytes: full-cands %.0f ep-cands %.0f ep-resid %.0f idx-cands %.0f idx-pixels %.0f\n", enc.cost[0] / 8, enc.cost[1] / 8, enc.cost[2] / 8, enc.cost[3] / 8, enc.cost[4] / 8);
+	for (int i = 0; i < 5; i++) printf("cat %d: %.2f decisions/block\n", i, double(enc.ndec[i]) / 174762);
 #endif
 	printf("%s raw=%zu coded=%zu ratio=%.1f%% roundtrip=%s enc=%.2fs dec=%.2fs (%.1f MB/s)\n", argv[1], raw.size(), enc.out.size(), 100.0 * enc.out.size() / raw.size(), ok ? "OK" : "FAIL", te, td, raw.size() / 1e6 / td);
 	return ok ? 0 : 1;

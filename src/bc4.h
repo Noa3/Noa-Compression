@@ -9,7 +9,7 @@
 namespace noac {
 
 struct Bc4Model {
-	static constexpr int kTableBits = 18;
+	static constexpr int kTableBits = 14;
 	UIntModel ep[2][3];
 	Prob idx[4][2][4][9][9][8];
 	CandSet full{ kTableBits }, eps{ kTableBits }, idxs{ kTableBits };

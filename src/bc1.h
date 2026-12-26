@@ -11,7 +11,7 @@
 namespace noac {
 
 struct Bc1Model {
-	static constexpr int kTableBits = 18;
+	static constexpr int kTableBits = 14;
 	UIntModel ep[2][3][4 * 3];
 	Prob idx[4][2][3][5][5][4]; // pos class, mode, contrast class, L, U, tree
 	CandSet full{ kTableBits }, eps{ kTableBits }, idxs{ kTableBits };
@@ -77,7 +77,6 @@ inline int project(const Palette &p, const uint8_t *rgb) {
 template <class C>
 void code_bc1(C &c, Bc1Model &m, int bw, int bh, uint8_t *data) {
 	using namespace bc1_detail;
-	const size_t nblk = size_t(bw) * bh;
 	std::vector<int16_t> epv(size_t(bw) * (bh + 1) * 6, 0); // endpoint channel values per block, row 0 = border
 	m.full.begin_surface(bw, bh);
 	m.eps.begin_surface(bw, bh);

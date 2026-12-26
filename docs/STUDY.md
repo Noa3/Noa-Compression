@@ -53,39 +53,83 @@ Split every block into its two halves (endpoints / indices) and compress the two
 A 4-6 % gain for BC1/BC4/BC5/ETC2, nothing for BC7/ASTC. Costs almost nothing at load time (a copy loop), keeps
 Zstandard's speed. This is the "fast" candidate and is what BC7Prep-style transforms do in principle.
 
+## Fair Zstandard baselines (same data, whole mip chain per file, size in %)
+
+| Format | 64 K blocks | 256 K (engine today) | 1 MiB | 4 MiB | whole file | + long window/LDM | level 22 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| BC1 | 63.7 | 61.6 | 59.6 | 58.5 | 58.5 | 58.5 | 58.5 |
+| BC4 | 68.9 | 67.6 | 66.5 | 65.8 | 65.8 | 65.7 | 65.7 |
+| BC5 | 79.8 | 78.9 | 78.1 | 77.0 | 77.0 | 77.0 | 77.0 |
+| BC7 | 76.5 | 74.8 | 73.0 | 70.9 | 70.5 | 70.5 | 70.5 |
+| ETC2 | 66.9 | 64.6 | 62.5 | 61.2 | 61.2 | 61.2 | 61.2 |
+
+Findings: the long window, level 22 and long-distance matching bring nothing; **block size is the whole story**.
+Going from 256 KiB to 4 MiB blocks saves 3-4 points (BC7: 3.9) for free. A seekable format could keep 4 MiB
+independent blocks and read the part it needs in slices of a few hundred KiB only if it accepts one block being unpacked at a time
+(the engine's block-wise parallel unpack and bigger blocks pull in opposite directions; this is the cheapest
+improvement to the existing option and needs no new codec).
+
 ## Idea 2: a context model with the block structure built in (strong tier)
 
-Implemented for BC1, BC4 and BC5 (BC3 = BC4 + BC1 on the two halves), bit-exact round trip verified on all files:
+Implemented for BC1, BC3, BC4, BC5 (BC3 = BC4 + BC1 on the two halves) and BC7. Bit-exact round trip verified on
+every corpus file and under sanitizers on random and damaged data.
 
 - one adaptive binary range coder, two-rate probabilities;
 - per block, flags for "exact copy of the left / upper / previously seen neighbourhood block", separately for the
-  whole block, for the endpoint pair and for the index word (finds tiling and flat areas);
-- endpoints: median prediction from the neighbours, with the colour-channel residuals feeding each other
-  (green and blue follow red, the second endpoint follows the first);
-- indices: each pixel is coded with the indices of the pixel left and above as context, and where those lie in the
-  neighbouring block, the *decoded colour* of that pixel is projected onto this block's palette to get an index.
+  whole block, for the endpoint part and for the index part (finds tiling and flat areas);
+- endpoints: median prediction from the neighbours, colour-channel residuals feeding each other;
+- BC1/BC4/BC5 indices: each pixel is coded with the indices of the pixel left and above as context, and where those
+  lie in the neighbouring block, the decoded colour of that pixel is projected onto this block's palette to get an index;
+- BC7: the block is cut into the fields of the specification (mode, partition, rotation, index selector, endpoints,
+  p-bits, indices; any 128-bit pattern round-trips), endpoints are predicted from the neighbours' endpoints normalised
+  to 8 bit across modes, indices use the in-block neighbours.
 
-| Format | engine today | zstd 19 whole | xz -9e | **noac model** | vs engine today |
-| --- | --- | --- | --- | --- | --- |
-| BC1 | 61.6 | 58.5 | 53.1 | **51.5** | -16 % |
-| BC4 | 67.6 | 65.8 | 63.3 | **55.4** | -18 % |
-| BC5 | 78.9 | 77.0 | 73.8 | **65.5** | -17 % |
+Container (`include/noac/noac.h`): every mip level is cut into bands of 64 block rows (own model state and range
+coder stream, so bands decode in parallel and can be read separately); if the model does not help, the data is stored
+unchanged. Cost of the bands: +0.3 points at 128 rows, +0.9 at 32 rows (BC1, 2048x2048).
 
-It beats xz on the noisy photo-like maps by 5-15 % and loses a little on nearly flat textures (Sign031A: 7.9 vs
-3.5 % zstd; the per-block floor of the model is too high there, fixable with a run mode).
+| Format | engine today | best Zstd (whole file) | xz -9e | **noac, 64-row bands** |
+| --- | --- | --- | --- | --- |
+| BC1 | 61.6 | 58.5 | 53.1 | **52.9** |
+| BC4 | 67.6 | 65.8 | 63.3 | **57.4** |
+| BC5 | 78.9 | 77.0 | 73.8 | **67.1** |
+| BC7 | 74.8 | 70.5 | 66.7 | **69.2** |
 
-**Cost: decode speed.** The first version decodes at about 6 MB/s per core (`-O2`, no tuning), roughly 1/200 of
-Zstandard. Blocks of a texture are independent after the model state is reset, so tiles decode in parallel, but
-100 MB of textures would still need seconds on a 16-core machine. Realistic use: optional "Maximum" tier for
-download packs and install size, the fast tier (Idea 1) for load-time-sensitive data. Tuning (table-driven
-contexts, fewer coded decisions per block, SIMD for the projection) should give 2-3x, not 100x.
+Honest reading: against what the engine stores today the model is 14-24 % smaller (BC1 -14 %, BC4 -15 %, BC5 -15 %,
+BC7 -7 %). Against Zstandard with big blocks, which needs no new codec, the gain is 9 % (BC1), 13 % (BC4), 13 % (BC5)
+and only 2 % (BC7). xz is better than the BC7 model. The BC7 model is a first version: it does not use the pixels of the
+neighbouring blocks for the indices and does not handle swapped endpoint order, so more is possible, but BC7 data
+from cvtt is close to noise (indices are 47 bits and endpoints 72 bits of 128 in the most used mode).
+
+Flat or tiled textures (Sign031A, Facade021A): the model is up to 2x *bigger* than Zstandard there (BC7 Sign031A 13.8 %
+against 5.5 %) because Zstandard finds long repeats the model does not. The container therefore must be combined with a
+Zstandard fallback per file, and the engine's rule "only keep it if clearly smaller" already does that; the library
+itself only chooses between the model and stored.
+
+## Speed (decode, one core, `-O2`, no SIMD)
+
+| | MB/s per core |
+| --- | --- |
+| Zstandard (typical) | 1000+ |
+| split fields + Zstandard | several hundred (copy loop + Zstandard) |
+| noac model BC1/BC4/BC5/BC7 | 9-13 |
+| noac, 4 threads on bands | 40 (3.5x) |
+
+Where the time goes: about 60 coded binary decisions per BC1 block at roughly 6 ns each; the decoder is already
+close to the cost of an adaptive binary range coder. A 10x faster design needs fewer, wider symbols (static or
+semi-static tables with interleaved rANS, coarser contexts); it was **not** built. A quick test of the
+cheap alternative (predictive transform + Zstandard instead of the range coder) gave 57.0 % for BC1, worse than the
+plain split (54.7 %), so the model gain does not survive without the adaptive coder.
+Practical statement for decisions: 10 GB of textures decode in about 15 minutes on one core, 1 minute on 16; the
+model is an install-size / download tier, not a runtime-streaming tier.
 
 ## What is still open
 
-- BC7 (cvtt picks mostly mode 1: 81 % of colour blocks, normal maps mode 4 44 % / mode 1 26 %), ASTC and ETC2 need a
-  parsed field model; the generic byte transforms gain nothing there. Expected gain unknown until built.
-- Cross-mip prediction (predict mip n+1 from the decoded mip n) is not used yet; mips are 1/3 of the data.
-- BC6H (HDR), meshes, animations, lightmap atlases.
-- Real exports: everything here is a synthetic corpus. The PC thread should run the benchmark on real `.ctex` data.
-- Decoder fuzzing and a scalar/SIMD split are not written yet; the code is portable C++ without SIMD so far (identical
-  output everywhere by construction; integer arithmetic only).
+- A semi-static rANS variant for the 100+ MB/s range (est. 2-3 weeks of work, expected 10-20 % worse than the adaptive model).
+- BC7 improvements (swap-aware endpoint prediction, index contexts from decoded neighbour pixels), ASTC and ETC2 models
+  (the corpus has them; xz is 5-9 points better than Zstandard there so a model has room).
+- Cross-mip prediction (predict mip n+1 from the decoded mip n); mips are 1/3 of the data.
+- BC6H (HDR), meshes, animations, lightmap atlases: what share of a real export they are is unknown; the engine's
+  "Export Size" log (PR 410) answers it on Noa's PC.
+- Real exports: the corpus is JPG-derived and smoother than typical shipped textures.
+  `tools/pc/scan_ctex.py` measures noac and Zstandard on the `.ctex` files of a real project (numbers only).

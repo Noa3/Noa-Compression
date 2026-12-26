@@ -35,12 +35,14 @@ public:
 	std::vector<uint8_t> out;
 #ifdef NOAC_STATS
 	double cost[16] = {};
+	uint64_t ndec[16] = {};
 	int cat = 0;
 #endif
 
 	inline int code(Prob &p, int bit) {
 		uint32_t bound = (range >> 12) * p.p12();
 #ifdef NOAC_STATS
+		ndec[cat]++;
 		cost[cat] -= std::log2((bit ? 4096.0 - p.p12() : double(p.p12())) / 4096.0);
 #endif
 		if (!bit) {
@@ -198,7 +200,18 @@ inline uint32_t code_uint(C &c, UIntModel &m, uint32_t v) {
 			nb++;
 		}
 	}
-	nb = int(code_tree(c, m.len, 5, uint32_t(nb)));
+	// unary class: small values (the common case) need only one or two decisions
+	{
+		int k = 0;
+		while (k < 24) {
+			int more = c.code(m.len[k], k < nb ? 1 : 0);
+			if (!more) {
+				break;
+			}
+			k++;
+		}
+		nb = k;
+	}
 	if (nb == 0) {
 		return 0;
 	}

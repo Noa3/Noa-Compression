@@ -28,3 +28,16 @@ Algorithms we rely on and their origin: LZMA-style range coder with carry propag
 LZMA SDK); median edge predictor (LOCO-I / JPEG-LS, Weinberger et al., 1998); two-rate probability averaging (common
 in context-mixing coders, e.g. lpaq family); the encoders from the engine tree (etcpak, cvtt, astcenc, each with its own licence in
 `thirdparty/*/LICENSE*`) only to build the test corpus, not part of the codec.
+
+## Design history (dates, sources of each idea)
+
+- 2026-12-26: range coder with two-rate probabilities: from the LZMA family and lpaq-style mixers; no code copied.
+- 2026-12-26: exact-copy candidate flags: a match model at block level (the idea behind LZ77 and the match model of
+  context-mixing coders such as lpaq), keyed by hashes of the left/upper blocks.
+- 2026-12-26: median predictor and colour-channel residual coupling for endpoints: LOCO-I/JPEG-LS (1998, public) and
+  the green-from-red correlation known from lossless image coders.
+- 2026-12-26: indices conditioned on the decoded colour of neighbouring pixels projected onto the block palette: own
+  idea, no source known; it is the same family as bc_crunch's palette-aware index modelling, which is public.
+- 2026-12-26: BC7 field layout and partition/anchor tables from the BC7 format specification (Microsoft Learn), tables
+  as listed in the MIT-licensed cvtt kernels of the engine tree.
+- 2026-12-26: compared against, but not built on: BC7Prep/Oodle Texture (proprietary), crunch/Basis (lossy).
