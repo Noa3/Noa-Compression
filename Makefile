@@ -35,3 +35,9 @@ ZSTD_LIB ?= /tmp/zstdlib/libzstd.a
 $(BIN)/xt_bench: tools/bench/xt_bench.cpp src/xt.cpp src/bc7.h include/noac/xt.h
 	@mkdir -p $(BIN)
 	$(CXX) -O2 -std=c++17 -Wall -Iinclude -Isrc -I$(ZSTD_INC) -o $@ tools/bench/xt_bench.cpp src/xt.cpp $(ZSTD_LIB)
+
+# Mesh study (needs the engine's thirdparty/meshoptimizer, MIT).
+MESHOPT ?= /home/user/Godot-Noa/thirdparty/meshoptimizer
+$(BIN)/mesh_bench: tools/bench/mesh_bench.cpp
+	@mkdir -p $(BIN)
+	$(CXX) -O2 -std=c++17 -I$(MESHOPT) -I$(ZSTD_INC) -o $@ $< $(MESHOPT)/vertexcodec.cpp $(MESHOPT)/indexcodec.cpp $(MESHOPT)/vcacheoptimizer.cpp $(MESHOPT)/vfetchoptimizer.cpp $(MESHOPT)/allocator.cpp $(ZSTD_LIB)

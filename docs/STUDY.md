@@ -160,3 +160,51 @@ Measured on the 13-material CC0 corpus, whole mip chains, % of raw:
   on top of the chunk fix.
 - Not done: ETC2/ASTC models, BC6H, a decoder for the transforms in C++ (the transforms are cheap, byte shuffles), speed
   of the BC7 parse/pack (not measured, expected well above 100 MB/s).
+
+## Transform tier, production version (`src/xt.cpp`, 2026-12-26)
+
+Library: `include/noac/xt.h`. BC1, BC3, BC4, BC5, BC7, ETC2 RGB, ETC2 RGBA. A chunk = whole blocks (the engine's chunks
+of PR 541: one chunk per mip level of 64 KiB and more, up to 4 MiB). Chunk = method byte, then either one plain
+Zstandard frame or a table of frame sizes and one frame per stream of the transform; the encoder keeps the smaller,
+so a chunk costs at most one byte more than plain Zstandard. Tests: `make fuzz` (round trips, damaged chunks,
+random bytes into `inverse`, ASan + UBSan, and a build without 128 bit integers that must give the same bytes).
+
+Same corpus as above, Zstandard 19, engine chunk plan, % of raw; decode = whole path (Zstandard frames + inverse
+transform) on one core, Zstandard from the engine's thirdparty source built without its assembly (a release engine
+build is a bit faster):
+
+| Format | plain Zstd | transform + Zstd | plain decode | transform decode |
+| --- | --- | --- | --- | --- |
+| BC1 | 58.9 | 54.6 | 750 MB/s | 685 MB/s |
+| BC4 | 65.9 | 61.1 | 1140 MB/s | 840 MB/s |
+| BC5 | 77.1 | 71.5 | 940 MB/s | 680 MB/s |
+| BC7 | 71.1 | 66.4 | 840 MB/s | 250 MB/s |
+| ETC2 | 61.7 | 58.1 | 760 MB/s | 680 MB/s |
+
+BC3 and ETC2 RGBA are covered by the tests but not measured (no such files in the corpus). The BC7 transform alone
+runs at about 500 MB/s (both directions), the rest of the decode time is Zstandard on the larger stream (indices as bytes).
+The shuffles of the other formats run at 5-6 GB/s as plain loops, so no SIMD path was written (nothing that could
+differ between CPUs). BC7 is the one place where a faster inverse would still matter.
+
+## Meshes (2026-12-26)
+
+Test data: 112 primitives of 16 CC0 Poly Haven models (only used in the cloud, not stored in the repo). Layout like the
+engine's: 24 byte vertices (float3 position, octahedral normal as two uint16, float2 UV), uint16 or uint32 indices.
+`tools/bench/mesh_bench.cpp`; the engine already contains meshoptimizer (MIT) with its vertex and index codec.
+
+| | as imported | after vertex cache + fetch optimisation |
+| --- | --- | --- |
+| Zstd 19 | 50.7 % | 49.3 % |
+| byte planes + Zstd 19 | 49.6 % | 50.4 % |
+| meshoptimizer codec alone | 59.5 % | 53.3 % |
+| meshoptimizer codec + Zstd 19 | **41.4 %** | **39.9 %** |
+| decode: Zstd / meshopt / both | 520 / 1930 / 670 MB/s | 520 / 2920 / 930 MB/s |
+
+So for meshes no own transform is needed: the codec that is already in the tree, followed by Zstandard, is 9 points
+smaller than plain Zstandard and decodes faster than plain Zstandard. What it would take in the engine: the exporter
+has to write mesh arrays in this form (today `.scn`/`.res` carry them inside already-compressed resources, so
+"Compress Files" gains nothing there) and the loader decode them; that is a change of the mesh resource format, to
+be decided with the thread that owns mesh memory. Not measured: how large meshes are in a real export (needs the
+"Export Size" log of PR 410 from the PC), and animations (no freely licensed animated model was available from the
+allowed hosts; the keyframe tracks are float arrays, for which the same filter-plus-Zstandard approach applies, but I
+have no number for them).
