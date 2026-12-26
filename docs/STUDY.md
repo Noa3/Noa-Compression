@@ -133,3 +133,30 @@ model is an install-size / download tier, not a runtime-streaming tier.
   "Export Size" log (PR 410) answers it on Noa's PC.
 - Real exports: the corpus is JPG-derived and smoother than typical shipped textures.
   `tools/pc/scan_ctex.py` measures noac and Zstandard on the `.ctex` files of a real project (numbers only).
+
+## Fast tier (stage 2, 2026-12-26)
+
+Question: does anything beat big-block Zstd 19 clearly at 100 MB/s and more per core?
+
+Measured on the 13-material CC0 corpus, whole mip chains, % of raw:
+
+| Format | engine today (Zstd 19, 256 KiB) | Zstd 19, mip-aligned up to 4 MiB (PR 541) | transform + Zstd 19 | noac model (10 MB/s) | xz |
+| --- | --- | --- | --- | --- | --- |
+| BC1 | 61.6 | 58.9 | 54.7 (endpoint/index halves split) | 52.9 | 53.1 |
+| BC4 | 67.6 | 65.8 | 61.7 (byte planes) | 57.4 | 63.3 |
+| BC5 | 78.9 | 77.0 | 73.1 (byte planes) | 67.1 | 73.8 |
+| BC7 | 74.8 | 71.1 | **66.2** (per-mode field streams, indices as bytes) | 69.2 | 66.7 |
+| ETC2 | 64.6 | 61.2 | 58.5 (split halves) | not built | 55.8 |
+
+- BC7 is the case where the transform beats the model: parsing each block into mode, partition, endpoints, p-bits and
+  indices and writing one byte stream per mode and field (indices unpacked to bytes, endpoints interleaved per
+  channel) lets Zstd's matches find what the bit-packed layout hides. xz on the same streams: 64.3. Delta coding of
+  the endpoints is worse (68.4).
+- A semi-static rANS tier (`tools/bench/entropy_bc7.py`, estimate from the same field streams): static order-0 coding
+  gives 80.2 %, static order-1 73.8 %, both clearly worse than Zstd's 66.2 %, because the gain of Zstd comes from the
+  repeats (matches), not from the symbol statistics. To beat Zstd an entropy stage needs match or candidate modelling,
+  which is what the noac model does at 10 MB/s (60 binary decisions per block). So: **no, a plain rANS tier does not
+  pay**. The fast tier is "transform + Zstd" at Zstd decode speed (about 700 MB/s per core), worth about 4-5 points
+  on top of the chunk fix.
+- Not done: ETC2/ASTC models, BC6H, a decoder for the transforms in C++ (the transforms are cheap, byte shuffles), speed
+  of the BC7 parse/pack (not measured, expected well above 100 MB/s).
