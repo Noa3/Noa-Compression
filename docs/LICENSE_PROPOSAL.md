@@ -1,4 +1,4 @@
-# Licence proposal (decision is Noa's)
+# Licence proposal (decided: option 1, Noa, 2026-12-28; see ../LICENSE-NOA.md)
 
 The repository has no licence file yet. Without one nobody may use the code, so the engine cannot take it.
 Options, with a recommendation:

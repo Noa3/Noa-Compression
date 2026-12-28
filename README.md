@@ -14,7 +14,7 @@ measured numbers and [docs/PRIOR_ART.md](docs/PRIOR_ART.md) for related work, li
 - Code, comments, commit messages and docs are English.
 - Nothing from Noa's own projects is stored here. Test data are freely licensed (CC0 ambientCG textures);
   `tools/corpus` rebuilds the corpus from the public downloads.
-- No licence file yet: Noa decides. A proposal is in [docs/LICENSE_PROPOSAL.md](docs/LICENSE_PROPOSAL.md).
+- Licence: the same terms as GodotN's own additions ([LICENSE-NOA.md](LICENSE-NOA.md): free to use, copy, modify and distribute; training AI models on it needs Noa's permission). Decided by Noa on 2026-12-28; background in [docs/LICENSE_PROPOSAL.md](docs/LICENSE_PROPOSAL.md).
 
 ## Layout
 
