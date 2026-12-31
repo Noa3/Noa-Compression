@@ -6,6 +6,7 @@ of most exports and general-purpose compressors (Zstandard, xz, Brotli) treat th
 
 Status: **study phase, nothing is wired into the engine.** See [docs/STUDY.md](docs/STUDY.md) for the
 measured numbers and [docs/PRIOR_ART.md](docs/PRIOR_ART.md) for related work, licences and patent notes.
+Maximum mode ("extra small", slow once): [docs/MAX_MODE.md](docs/MAX_MODE.md).
 
 ## Rules of this repository
 
