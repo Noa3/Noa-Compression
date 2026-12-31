@@ -70,6 +70,18 @@ Measured on 2540 real small text files (10 MB: gd, cs, tscn, tres, json, cfg, .i
 - Textures: no gain from grouping. 13 BC1 colour maps: each alone 54.3, all in one solid block 54.3; 34 BC4 maps: 69.7 alone, 69.8 solid, ordering by material or by map type 69.8 either way. Their gain comes from the coder (xz solid 51.8 and 68.4, CM more), not from neighbours. The engine's chunk plan already cuts a texture at its mip levels.
 - The pack index: about 95 bytes per file (path 4+len, offset 8, size 8, md5 16, flags 4); a 33-file pack: 3 KB (0.02 %); 3000 files about 0.3 MB, 20000 files about 1.9 MB. Compressed as one block about 33 bytes per file (the md5 is 16 bytes of that and cannot shrink). Only visible when thousands of small files make up a small pack (a 5 MB web game with 3000 files: 4 % of the pack, 190 KB saved); for normal exports 0.05 %. Today the index is not compressed. File data is compressed before it is encrypted (`editor_export_platform.cpp` `_write_pack_entry` then `_encrypt_and_store_data`; the comment at the compress step says so); the index is only encrypted.
 
+## A stronger back end inside the pack (xz/LZMA2, Brotli) instead of Zstd: measured, left out
+
+Measured the way the engine would use it (2026-12-31): 4808 real small text files (19.5 MB, 16 B to 64 KiB, kinds of pack method 5), blocks of 256 KiB, and BC1/ETC2 transform streams cut in 4 MiB chunks like the chunk plan. % of the original:
+
+| | Zstd 19 | LZMA2 (xz -9e, dict = block) | Brotli 11 |
+|---|---|---|---|
+| text blocks of 64 KiB | 21.7 | 21.4 | 19.6 |
+| text blocks of 256 KiB | 19.2 | 18.7 (-2.6 %) | 17.9 (-6.8 %) |
+| BC1 + ETC2 (xt) chunks of 4 MiB | 68.7 | 65.7 (-4.4 %) | not measured |
+
+LZMA2 gains 0.5 points on text and 3 points on BC1/ETC2 (about 2 % of a project, textures being most of it), but decodes at 80-400 MB/s instead of 700+ and needs a new thirdparty decoder in the engine plus an encoder in the editor. Brotli has its decoder in the tree (no encoder) and gains 1.3 points on text, which is about 0.02-0.05 % of a normal project. Not worth a new library: **left out** (decision with the coordinator, 2026-12-31). Revisit if a real project turns out to be mostly text, or for the one-time self-extracting engine binary, where xz + branch filter does pay (see the table above) and is owned by the "extra small" export thread.
+
 ## Cost: speed, memory, disk
 
 | coder | decode speed | memory | note |
